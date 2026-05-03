@@ -1,0 +1,69 @@
+---
+title: "Building Your First AI Agent"
+slug: "first-ai-agent"
+tier_required: "blueprint"
+published_at: "2026-04-21"
+order_index: 2
+description: "From zero to working agent in 90 minutes. Build something that actually does things, not just chats."
+estimated_read_time: "15 min"
+prerequisites:
+  - "shipos-framework"
+---
+
+# Building Your First AI Agent
+
+Most AI "agents" people build are just chatbots with extra steps. Today you'll build something different: an agent that takes actions, uses tools, and completes tasks autonomously.
+
+## What We're Building
+
+A Personal Research Agent that:
+1. Takes a topic as input
+2. Searches the web for relevant information
+3. Summarizes findings in a structured format
+4. Saves results to your knowledge base
+
+This isn't theoretical. By the end of this module, you'll have an agent you can actually use.
+
+## The Architecture
+
+```
+User Input → Agent Core → Tool Selection → Execution → Output Formatting
+                ↑___________________________________________|
+```
+
+**Agent Core:** The reasoning engine (Claude via API)  
+**Tools:** Web search, document creation, data retrieval  
+**Memory:** Simple JSON file or Notion database  
+
+## Why This Approach
+
+Most agent tutorials start with frameworks (LangChain, AutoGPT) that hide the fundamentals. You'll build from first principles:
+
+1. **Direct API calls** — Understand exactly what happens
+2. **Explicit tool definitions** — Your agent knows what it can do
+3. **Structured output** — Get predictable, parsable results
+
+When you understand the primitives, the frameworks become tools, not crutches.
+
+## Module Structure
+
+This module is a ShipOS project itself:
+
+**SPEC** (this document) — What we're building and why  
+**PLAN** — Up next: tool selection, API docs, task sequence  
+**EXEC** — Step-by-step implementation guide  
+**VERIFY** — Test cases and debugging checklist  
+**SHIP** — Deployment options and next steps  
+
+## Your Mission
+
+Follow along in your own environment. Copy code, run it, break it, fix it. The learning happens in the execution.
+
+**Estimated time:** 90 minutes focused work
+**Difficulty:** Beginner-friendly with intermediate extension options
+
+Let's build.
+
+---
+
+*Prerequisite: Complete [The ShipOS Framework](/modules/shipos-framework) first*

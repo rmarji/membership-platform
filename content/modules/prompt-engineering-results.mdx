@@ -1,0 +1,271 @@
+---
+title: "Prompt Engineering for Results"
+slug: "prompt-engineering-results"
+tier_required: "blueprint"
+published_at: "2026-04-22"
+order_index: 5
+description: "Forget 'act as an expert.' Learn the prompting patterns that actually improve output quality: chain-of-thought, few-shot examples, and structured generation."
+estimated_read_time: "16 min"
+prerequisites:
+  - "shipos-framework"
+---
+
+# Prompt Engineering for Results
+
+"You are a helpful assistant." "Act as an expert." These prompts produce generic outputs because they ask for generic inputs.
+
+This module teaches prompting as engineering: systematic techniques that reliably improve results. No magic words. Just patterns that work.
+
+## The Core Principle
+
+**Prompts are programs.** The input is code. The LLM is the runtime. The output is the result.
+
+Bad prompts specify *who* you want. Good prompts specify *what structure* you want.
+
+## Pattern 1: Structured Output
+
+LLMs are unstructured thinkers. Force structure.
+
+**Without structure:**
+```
+Summarize this article.
+→ [Wall of text, inconsistent format, hard to parse]
+```
+
+**With structure:**
+```
+Summarize this article with:
+- 3 key points (bullet format)
+- 1 sentence takeaway
+- Confidence level (High/Medium/Low)
+
+Format as JSON:
+{
+  "points": ["...", "...", "..."],
+  "takeaway": "...",
+  "confidence": "..."
+}
+```
+
+**Result:** Machine-parseable, consistent, testable.
+
+## Pattern 2: Chain of Thought
+
+For complex reasoning, ask the model to think out loud.
+
+**Standard:**
+```
+What is 17 * 24?
+→ 408 [Maybe right, maybe wrong, no visibility]
+```
+
+**Chain of Thought:**
+```
+What is 17 * 24? Show your work step by step.
+→ 17 * 20 = 340
+→ 17 * 4 = 68
+→ 340 + 68 = 408
+```
+
+**When to use:** Math, logic, multi-step decisions, code debugging, causal reasoning.
+
+**Variation:** "Let's think through this" vs "Let's work through this step by step" — subtle difference, test which works better for your domain.
+
+## Pattern 3: Few-Shot Examples
+
+Show, don't tell. Provide input/output pairs that demonstrate the pattern.
+
+```
+Classify these customer messages by intent:
+
+Examples:
+Message: "My order hasn't arrived and it's been 3 weeks"
+Intent: shipping_issue
+
+Message: "Do you have this in blue?"
+Intent: product_question
+
+Message: "I want my money back"
+Intent: refund_request
+
+Now classify:
+Message: "{{customer_message}}"
+Intent:
+```
+
+**Key:** Examples should cover edge cases. 3-5 diverse examples beat 10 similar ones.
+
+## Pattern 4: Role + Constraint Specification
+
+When you do use roles, be specific about what the role involves.
+
+**Weak:**
+```
+You are a technical writer.
+```
+
+**Strong:**
+```
+You are a technical writer specializing in API documentation. 
+- Prefer active voice
+- Keep sentences under 20 words
+- Use present tense
+- Avoid jargon unless defined
+```
+
+The constraints matter more than the title.
+
+## Pattern 5: Iterative Refinement
+
+Generate → Critique → Revise.
+
+```
+Step 1: Write a headline for this article.
+Step 2: Critique your headline on clarity, specificity, and clickability.
+Step 3: Revise based on your critique.
+```
+
+**Why this works:** LLMs are decent at generation, better at critique. Splitting the tasks lets each play to its strength.
+
+## Pattern 6: Retrieval-Augmented Context
+
+Don't rely on baked-in knowledge. Inject relevant context.
+
+```
+Using the following documentation:
+---
+{{relevant_docs}}
+---
+
+Answer this question: {{user_question}}
+
+If the answer isn't in the documentation, say "I don't have that information."
+```
+
+**Critical:** The "if not found" instruction. Without it, hallucination.
+
+## Pattern 7: Delimited Sections
+
+Use explicit markers for different content types.
+
+```
+<article>
+{{article_text}}
+</article>
+
+<task>
+Extract 3 main arguments
+</task>
+
+<format>
+- Argument: [title]
+  Support: [evidence from text]
+  Strength: [Strong/Weak]
+</format>
+```
+
+**Benefit:** Model understands structure boundaries, reduces confusion between content and instructions.
+
+## Practical Template: The Complete Prompt
+
+```
+<context>
+{{background_info}}
+</context>
+
+<examples>
+{{few_shot_examples}}
+</examples>
+
+<task>
+{{what_to_do}}
+</task>
+
+<format>
+{{output_structure}}
+</format>
+
+<constraints>
+{{rules_and_limitations}}
+</constraints>
+```
+
+Use the sections you need. Skip what doesn't apply.
+
+## Testing Your Prompts
+
+Good prompts are tested, not guessed.
+
+**Test cases:**
+1. Inputs that *should* work
+2. Edge cases (empty input, very long input)
+3. Adversarial inputs (jailbreak attempts, off-topic requests)
+
+**Metrics:**
+- Parsing success rate (does output match expected structure?)
+- Accuracy (is the content correct?)
+- Latency (simpler prompts run faster)
+
+**Versioning:** Treat prompts like code. Git track them. A/B test changes.
+
+## Module Project: Build a Content Classifier
+
+Your ShipOS project: Build a system that classifies incoming user messages into categories for routing.
+
+**SPEC:** Inputs are customer support messages. Output is JSON with category, urgency, and sentiment.
+
+**PLAN:** Choose your categories. Gather 20 example messages. Design the prompt structure.
+
+**EXEC:** Implement with a combination of:
+- Few-shot examples (Pattern 3)
+- Structured output (Pattern 1)
+- Delimited sections (Pattern 7)
+
+**VERIFY:** Test with 50 held-out messages. Measure against manual classification. Iterate on edge cases.
+
+**SHIP:** Deploy as webhook endpoint or CLI tool. Monitor accuracy over time.
+
+## Common Anti-Patterns
+
+**Overprompting:** More instructions ≠ better results. Aim for clarity, not volume.
+
+**Vague praise:** "You are excellent at..." doesn't work. Evidence: show examples.
+
+**Negative constraints:** "Don't use passive voice" is weaker than "Use active voice." State the desired behavior.
+
+**Assuming knowledge:** "As you know..." — the model doesn't "know" like humans do. Explicitly provide context.
+
+## When Prompting Isn't Enough
+
+Sometimes the bottleneck isn't the prompt:
+
+- **Bad inputs:** Can't prompt around garbage data
+- **Insufficient context:** LLMs have finite windows. Summarize or chunk.
+- **Capability limits:** Some tasks are genuinely hard for current models. Know when to use code, not prompts.
+
+## Production Prompt Management
+
+**Externalize prompts:** Store in files, not code strings. Update without redeploying.
+
+**Logging:** Log inputs, outputs, and which prompt version was used. Essential for debugging.
+
+**Fallbacks:** If parsing fails, have a backup (retry with different prompt, or simple regex fallback).
+
+## Ship It
+
+Prompt engineering is not about finding magic phrases. It's about clear communication with a probabilistic system.
+
+The patterns in this module work across models and use cases. Master these seven:
+1. Structured Output
+2. Chain of Thought
+3. Few-Shot Examples
+4. Role + Constraints
+5. Iterative Refinement
+6. Retrieval-Augmented Context
+7. Delimited Sections
+
+Apply them to your Content Classifier. Then apply them to every LLM interaction you build.
+
+---
+
+*Prerequisites: Complete [The ShipOS Framework](/modules/shipos-framework) first*

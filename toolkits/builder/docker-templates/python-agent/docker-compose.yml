@@ -1,0 +1,25 @@
+version: '3.8'
+
+services:
+  agent:
+    build: .
+    container_name: agent-api
+    environment:
+      - PORT=8000
+      - LOG_LEVEL=info
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
+    networks:
+      - agent-network
+
+networks:
+  agent-network:
+    driver: bridge

@@ -1,0 +1,43 @@
+---
+title: Enterprise Agent Security & Governance
+tier: ARCHITECT
+description: Protecting client infrastructure from prompt injection, data leakage, and autonomous failures.
+---
+
+# Enterprise Agent Security & Governance
+
+When deploying agents for high-ticket clients, "it works on my machine" isn't enough. You are moving from **prototyping** to **production governance**.
+
+## The 3 Pillars of Agent Security
+
+### 1. Execution Sandboxing (The Blast Radius)
+Never give an agent direct shell access to a production server. 
+- **The Rule:** Agents must operate in isolated containers (Docker) with restricted capabilities.
+- **Implementation:** Use `ssh` tunnels or API gateways that only allow a specific subset of commands.
+- **Verification:** Implement "Command Guardrails"—a regex-based filter that blocks destructive commands (e.g., `rm -rf /`, `chmod 777`) before they even reach the shell.
+
+### 2. Prompt Injection Mitigation
+Indirect prompt injection (where an agent reads a malicious webpage and is "hijacked") is the primary threat to autonomous agents.
+- **Input Sanitization:** Treat all external data (web pages, emails) as untrusted.
+- **The "Dual-LLM" Check:** Use a smaller, faster model (e.g., GPT-4o-mini) to scan the retrieved content for "instruction-like" patterns before passing it to the primary model.
+- **System Prompt Hardening:** Use clear delimiters (e.g., `### DATA START ###`) and explicit instructions to ignore any commands found within data blocks.
+
+### 3. Human-in-the-Loop (HITL) Gates
+Autonomous agents should be autonomous for *tasks*, but humans must be the authority for *outcomes*.
+- **Approval Tiers:** 
+  - **Low Risk:** (Read-only, Drafts) $\rightarrow$ Autonomous.
+  - **Medium Risk:** (API writes, Email sends) $\rightarrow$ Async Approval (User gets a notification).
+  - **High Risk:** (Deployment, Payments, Deletions) $\rightarrow$ Sync Approval (Blocking).
+
+## Governance Audit Trail
+Every action an agent takes must be traceable.
+- **The Holy Trinity of Logs:** 
+  1. **Prompt Log:** What was asked?
+  2. **Thought Log:** Why did the agent decide to do this?
+  3. **Execution Log:** What was the exact command run and the exact output?
+
+**Architect's Checklist for Client Handover:**
+- [ ] No root access for agent containers.
+- [ ] API keys stored in Infisical/Vault, not `.env` files.
+- [ ] Rate limits configured for all AI providers.
+- [ ] HITL gates established for production writes.

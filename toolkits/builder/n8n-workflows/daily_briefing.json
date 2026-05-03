@@ -1,0 +1,50 @@
+{
+  "name": "Daily Briefing Bot",
+  "nodes": [
+    {
+      "parameters": {"rule": {"interval": [{"field": "hours", "hoursInterval": 24}]}},
+      "id": "schedule-trigger",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "calendarId": "primary",
+        "timeMin": "={{ $now }}",
+        "timeMax": "={{ $now.plus(1, 'day') }}"
+      },
+      "id": "google-calendar",
+      "name": "Get Calendar",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "text": "=Good morning!\n\nToday's events:\n{{ $json.items.map(i => '• ' + i.summary + ' at ' + i.start.dateTime).join('\n') }}"
+      },
+      "id": "format-message",
+      "name": "Format Briefing",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {"channel": "#morning-briefing"},
+      "id": "slack-post",
+      "name": "Post to Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 1,
+      "position": [850, 300]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {"main": [[{"node": "Get Calendar", "type": "main", "index": 0}]]},
+    "Get Calendar": {"main": [[{"node": "Format Briefing", "type": "main", "index": 0}]]},
+    "Format Briefing": {"main": [[{"node": "Post to Slack", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1"},
+  "tags": [{"name": "productivity"}]
+}

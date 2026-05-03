@@ -1,0 +1,250 @@
+---
+title: "Scaling Agent Infrastructure: From Prototype to Production"
+slug: "scaling-agent-infrastructure"
+tier_required: "architect"
+published_at: "2026-04-26"
+order_index: 2
+description: "How to architect AI systems that scale from one agent to dozens—without the mess. Load balancing, message queues, and failure domains for enterprise deployments."
+estimated_read_time: "18 min"
+---
+
+# Scaling Agent Infrastructure: From Prototype to Production
+
+You've built an agent that works. One agent, one task, one machine. Now your client wants ten agents, running 24/7, handling thousands of requests per day. This is where most consulting engagements fail—not because the technology is hard, but because the architecture wasn't designed for scale.
+
+## The Scaling Trap
+
+Most "scaled" AI deployments look like this:
+- 20 agents running on a single VPS
+- Shared SQLite database with locked writes
+- One API key hitting rate limits every hour
+- When one agent crashes, it takes down the entire system
+
+This isn't scaling. It's clutter.
+
+## The 4 Dimensions of Agent Scale
+
+### 1. Horizontal Scaling: More Agents, Not Bigger Agents
+
+**The Wrong Way:** A single "mega-agent" that tries to do everything.
+
+**The Right Way:** Specialized agents with a router.
+
+```
+┌─────────────┐
+│   Router    │ ← Simple classifier (which agent handles this?)
+└──────┬──────┘
+       │
+   ┌───┴───┬───────┬───────┐
+   ▼       ▼       ▼       ▼
+┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐
+│Web  │ │Data │ │Code │ │Comms│
+│Agent│ │Agent│ │Agent│ │Agent│
+└─────┘ └─────┘ └─────┘ └─────┘
+```
+
+**Implementation:**
+- Use a lightweight router (can be rules-based or a small LLM)
+- Each agent runs in its own container with defined resource limits
+- Agents communicate via message queue, not direct calls
+
+**Tool:** RabbitMQ, Redis, or AWS SQS for message queuing.
+
+### 2. Load Balancing: Distribute the Cognitive Load
+
+Your agents are hitting OpenAI/Anthropic APIs. You have rate limits. One agent can exhaust your quota.
+
+**The Circuit Breaker Pattern:**
+```python
+class RateLimitPool:
+    def __init__(self, keys: List[str]):
+        self.keys = cycle(keys)
+        self.failures = {k: 0 for k in keys}
+    
+    def get_key(self) -> str:
+        key = next(self.keys)
+        if self.failures[key] > 3:
+            return self.get_key()  # Skip failed keys
+        return key
+    
+    def report_failure(self, key: str):
+        self.failures[key] += 1
+```
+
+**The Queue Pattern:**
+Instead of agents calling APIs directly, use a worker pool:
+```
+Tasks Queue → Worker 1 → LLM API
+            → Worker 2 → LLM API  
+            → Worker 3 → LLM API
+```
+
+Benefits:
+- Rate limits spread across workers
+- Failed tasks retry automatically
+- You can scale workers independently
+
+### 3. Failure Domains: Contain the Blast Radius
+
+**The Principle:** When Agent A crashes, Agents B-D should keep working.
+
+**Implementation:**
+
+| Component | Isolation Strategy |
+|-----------|-------------------|
+| Agent containers | Separate Docker containers, separate restart policies |
+| Database | Per-agent SQLite or namespaced tables |
+| API keys | Separate keys per agent function |
+| Memory | Redis per domain, not shared global state |
+
+**The Watchdog Pattern:**
+```yaml
+# docker-compose.yml example
+services:
+  web-agent:
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 256M
+```
+
+### 4. State Management: Shared Nothing vs. Shared Everything
+
+**Anti-Pattern:** All agents reading/writing to the same file/database.
+
+**Pattern 1: Shared Nothing (Independent Agents)**
+- Each agent has its own state
+- Communication via events/messages only
+- Best for: Agents that don't need coordination
+
+**Pattern 2: Source of Truth (Centralized State)**
+- One database, clear schema, transaction boundaries
+- Agents read state, compute, write results
+- Best for: Workflows requiring coordination
+
+**Pattern 3: Event Sourcing (Audit-First)**
+- State is derived from event log
+- Every action is an immutable event
+- Best for: Compliance, debugging, replay
+
+## The Multi-Agent Architecture Template
+
+Here's a proven template for 5-20 agent deployments:
+
+```
+┌─────────────────────────────────────────────────────┐
+│                   API Gateway                       │
+│         (Auth, Rate Limiting, Routing)              │
+└────────────────┬────────────────────────────────────┘
+                 │
+        ┌────────┴────────┐
+        ▼                 ▼
+┌──────────────┐   ┌──────────────┐
+│  Task Queue  │   │  Event Bus   │
+│   (Redis)    │   │  (RabbitMQ)  │
+└──────┬───────┘   └──────────────┘
+       │
+   ┌───┴───┬─────────┬─────────┐
+   ▼       ▼         ▼         ▼
+┌─────┐ ┌─────┐ ┌─────┐ ┌─────┐
+│Agent│ │Agent│ │Agent│ │Agent│
+│  1  │ │  2  │ │  3  │ │  4  │
+└──┬──┘ └──┬──┘ └──┬──┘ └──┬──┘
+   │       │       │       │
+   └───────┴───┬───┴───────┘
+               ▼
+        ┌──────────────┐
+        │  Results DB  │
+        │  (PostgreSQL)│
+        └──────────────┘
+```
+
+## Scaling Checklist for Client Handover
+
+**Before calling it "production-ready":**
+
+**Resource Limits:**
+- [ ] Each container has memory limits set
+- [ ] CPU limits configured per agent
+- [ ] Disk quotas for logs/temp files
+
+**Resilience:**
+- [ ] Health checks on all agent endpoints
+- [ ] Automatic restart on failure (with backoff)
+- [ ] Circuit breakers for external APIs
+- [ ] Queue depth monitoring and alerts
+
+**Observability:**
+- [ ] Centralized logging (all agents → one log aggregator)
+- [ ] Metrics: requests/minute, latency, error rate per agent
+- [ ] Distributed tracing (trace a request across multiple agents)
+
+**Operations:**
+- [ ] Zero-downtime deployment (rolling updates)
+- [ ] Configuration management (Infisical/Vault)
+- [ ] Backup strategy for stateful components
+- [ ] Runbooks for common failures
+
+## The Billing Angle
+
+Scaling conversations are billing conversations:
+
+| Scale Level | Infrastructure | Monthly Estimate | Client Tier |
+|-------------|------------------|------------------|-------------|
+| 1-3 agents | Single VPS | $50-100 | Blueprint |
+| 5-10 agents | Containers + Queue | $200-500 | Builder |
+| 15+ agents | Kubernetes + Monitoring | $1,000+ | Architect |
+
+**Your deliverable isn't just code—it's the reasoning behind these numbers.**
+
+## Common Mistakes to Avoid
+
+1. **Shared global state** — Leads to race conditions and debugging nightmares
+2. **Synchronous chains** — Agent A waits for Agent B, which waits for Agent C. Use async/queues.
+3. **No backpressure** — When the queue grows, add workers or shed load. Don't let it grow forever.
+4. **Ignoring the warm-up** — LLMs have cold-start latency. Pre-warm if response time matters.
+
+## Action: Audit Your Current Setup
+
+Run this diagnostic on your existing agent deployment:
+
+```bash
+#!/bin/bash
+# agent-scale-audit.sh
+
+echo "=== Agent Scaling Audit ==="
+echo ""
+echo "1. Container isolation:"
+docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Size}}"
+
+echo ""
+echo "2. Resource limits:"
+docker stats --no-stream --format "table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}"
+
+echo ""
+echo "3. Open files (potential leaks):"
+docker exec <agent-container> lsof | wc -l
+
+echo ""
+echo "4. Queue depth (if using Redis):"
+redis-cli LLEN task_queue
+```
+
+**Interpretation:**
+- Memory growing over time = memory leak
+- CPU pegged at 100% = need more workers or throttling
+- Queue growing = can't keep up with demand
+
+## Summary
+
+Scaling agents isn't about bigger servers—it's about better boundaries. Treat each agent as a service, not a script. Use queues for resilience. Isolate failures. Monitor obsessively.
+
+**The Architect's Mindset:** You're not just making it work. You're making it work *at scale*, *with failures*, *without waking you up at 3am*.

@@ -1,0 +1,43 @@
+---
+title: Multi-Agent Orchestration
+tier: BUILDER
+description: Transitioning from single-task bots to sophisticated agent swarms using the Brain-and-Hands pattern.
+---
+
+# Multi-Agent Orchestration: The Brain & Hands Model
+
+The biggest leap in AI agent productivity isn't a better prompt—it's **orchestration**. When a single agent tries to do everything, it suffers from "context drift" and "instruction fatigue."
+
+## The Orchestration Pattern
+
+Instead of one "God Agent," we deploy a specialized hierarchy:
+
+### 1. The Brain (Orchestrator)
+The Brain does not write code or fetch data. Its only job is to:
+- **Decompose** the user's request into atomic tasks.
+- **Delegate** those tasks to the most capable specialized agent.
+- **Verify** the output against the original goal.
+- **Synthesize** the final answer for the user.
+
+### 2. The Hands (Workers)
+Worker agents are narrow and deep. They have one job and one toolset:
+- **The Researcher:** Specialized in web search and data extraction.
+- **The Coder:** Specialized in writing, editing, and debugging Python/TS.
+- **The Auditor:** Specialized in security scans and edge-case testing.
+
+## Implementing the ACP Pattern (Agent Control Protocol)
+
+To avoid state leakage and context pollution, use **Isolated Sessions**:
+
+1. **Symmetrical Spawning:** The Brain spawns a sub-agent for a specific task.
+2. **Fresh Context:** Every sub-agent starts with a clean slate + specific instructions (no "ghost" memories from previous unrelated tasks).
+3. **Structured Hand-off:** Sub-agents return a JSON payload (Result, Logs, Next Steps) which the Brain then processes.
+
+## Practical Example: Building a Feature
+- **Brain:** "We need a new health-check endpoint." $\rightarrow$ Spawns **Coder**.
+- **Coder:** Writes the FastAPI route $\rightarrow$ Returns code.
+- **Brain:** "Now verify it works." $\rightarrow$ Spawns **Auditor**.
+- **Auditor:** Runs `curl -X GET /health` $\rightarrow$ returns 200 OK.
+- **Brain:** "Feature complete. Deploying."
+
+**Key Takeaway:** Complexity is managed by splitting *thinking* from *execution*.

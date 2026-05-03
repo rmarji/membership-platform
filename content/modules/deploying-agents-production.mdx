@@ -1,0 +1,501 @@
+---
+title: "Deploying Agents to Production"
+slug: "deploying-agents-production"
+tier_required: "builder"
+published_at: "2026-04-22"
+order_index: 5
+description: "Docker, Coolify, and the real-world patterns for running agents 24/7 without breaking things."
+estimated_read_time: "30 min"
+prerequisites:
+  - "first-ai-agent"
+  - "n8n-automation-recipes"
+tools_needed:
+  - "Docker installed"
+  - "VPS or Coolify instance"
+  - "Domain (optional)"
+---
+
+# Deploying Agents to Production
+
+Your agent works on your laptop. Now make it run forever, restart automatically, and survive server restarts. This is the gap between "cool demo" and "production system."
+
+**What you'll build:** A containerized agent deployed via Coolify that:
+- Restarts on crash
+- Logs to persistent storage
+- Updates with zero downtime
+- Sends alerts on failure
+
+---
+
+## The Production Gap
+
+Local development → Production deployment is where most AI projects die.
+
+| Local | Production |
+|-------|------------|
+| `python main.py` | Docker container + orchestrator |
+| `.env` file | Secrets manager (Infisical, etc.) |
+| Print statements | Structured logging + log aggregation |
+| Ctrl+C to restart | Health checks + auto-restart |
+| Laptop sleeps | 24/7 execution |
+| You watch it run | Monitoring alerts wake you up |
+
+This module bridges that gap.
+
+---
+
+## Architecture Overview
+
+```
+┌─────────────────┐
+│  Your Agent     │  Python script with loop
+│  (Docker image) │
+└────────┬────────┘
+         │
+┌────────▼────────┐
+│   Coolify       │  Container orchestration
+│   (Docker Swarm)│  Auto-restart, health checks
+└────────┬────────┘
+         │
+┌────────▼────────┐
+│   Hetzner VPS   │  Bare metal (or any cloud)
+│   (Docker host) │
+└────────┬────────┘
+         │
+┌────────▼────────┐
+│   Monitoring    │  Telegram alerts + logs
+│   (n8n webhook) │
+└─────────────────┘
+```
+
+---
+
+## Step 1: Containerize Your Agent
+
+Every production agent starts with a Dockerfile.
+
+### The Dockerfile Template
+
+```dockerfile
+# Use slim Python base
+FROM python:3.11-slim
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    gcc \
+    && rm -rf /var/lib/apt/lists/*
+
+# Set working directory
+WORKDIR /app
+
+# Copy requirements first (for layer caching)
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy application code
+COPY . .
+
+# Create non-root user for security
+RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
+USER appuser
+
+# Environment variables (set at runtime)
+ENV PYTHONUNBUFFERED=1
+ENV LOG_LEVEL=INFO
+
+# Health check endpoint
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')" || exit 1
+
+# Run the agent
+CMD ["python", "agent.py"]
+```
+
+### Key Patterns
+
+**1. Layer Caching:** Copy `requirements.txt` before source code. Dependencies change less often → faster builds.
+
+**2. Non-root User:** Security. If your agent gets compromised, attacker has limited access.
+
+**3. PYTHONUNBUFFERED=1:** Don't buffer logs. See output immediately (critical for debugging crashes).
+
+**4. Health Checks:** Coolify uses this to know if your container is actually working.
+
+---
+
+## Step 2: Add Health Endpoint
+
+Your agent needs a `/health` endpoint for the health check.
+
+```python
+from flask import Flask, jsonify
+import threading
+import time
+
+app = Flask(__name__)
+
+# Global state
+deployment_ready = False
+last_successful_run = None
+
+@app.route('/health')
+def health():
+    """Returns 200 if agent is healthy"""
+    if not deployment_ready:
+        return jsonify({"status": "starting"}), 503
+    
+    # Check if agent has run recently
+    if last_successful_run:
+        minutes_since_run = (time.time() - last_successful_run) / 60
+        if minutes_since_run > 10:  # Adjust based on your schedule
+            return jsonify({
+                "status": "stalled",
+                "minutes_since_run": minutes_since_run
+            }), 503
+    
+    return jsonify({
+        "status": "healthy",
+        "last_run": last_successful_run
+    }), 200
+
+def run_agent():
+    """Your actual agent logic"""
+    global last_successful_run, deployment_ready
+    
+    deployment_ready = True
+    
+    while True:
+        try:
+            # Your agent work here
+            print("Running agent cycle...")
+            do_agent_work()
+            
+            last_successful_run = time.time()
+            time.sleep(300)  # 5 minutes between runs
+            
+        except Exception as e:
+            print(f"Error in agent: {e}")
+            send_alert(f"Agent error: {e}")
+            time.sleep(60)  # Wait before retrying
+
+if __name__ == '__main__':
+    # Start agent in background thread
+    agent_thread = threading.Thread(target=run_agent)
+    agent_thread.daemon = True
+    agent_thread.start()
+    
+    # Start Flask for health checks
+    app.run(host='0.0.0.0', port=8080)
+```
+
+**Pattern explained:**
+- Flask runs the health endpoint on port 8080
+- Agent logic runs in background thread
+- `deployment_ready` signals when agent is initialized
+- `last_successful_run` tracks if agent is actually working
+- Errors don't crash the container → keeps retrying
+
+---
+
+## Step 3: Secrets Management
+
+**NEVER** put API keys in your Docker image.
+
+### Option A: Environment Variables (Simple)
+
+```yaml
+# docker-compose.yml
+version: '3.8'
+services:
+  agent:
+    build: .
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+    restart: unless-stopped
+```
+
+### Option B: Infisical (Recommended)
+
+```python
+from infisical import InfisicalClient
+
+client = InfisicalClient(
+    site_url="https://app.infisical.com",
+    token=os.environ["INFISICAL_TOKEN"]
+)
+
+secrets = client.get_all_secrets(
+    environment="production",
+    path="/agent"
+)
+
+# Access secrets
+api_key = secrets["ANTHROPIC_API_KEY"].secret_value
+```
+
+**Why Infisical:**
+- Rotate secrets without redeploying
+- Audit log of who accessed what
+- One token grants access to many secrets
+- Can revoke access instantly
+
+---
+
+## Step 4: Coolify Deployment
+
+### Push Your Image
+
+```bash
+# Build locally (test first)
+docker build -t my-agent:latest .
+docker run -e ANTHROPIC_API_KEY=xxx my-agent:latest
+
+# Push to registry (GitHub Container Registry)
+docker tag my-agent:latest ghcr.io/YOUR_USER/my-agent:latest
+docker push ghcr.io/YOUR_USER/my-agent:latest
+```
+
+### Coolify Configuration
+
+1. **Create Service:** New → Private Repository
+2. **Repository:** `ghcr.io/YOUR_USER/my-agent`
+3. **Port:** `8080` (your Flask health endpoint)
+4. **Environment Variables:** Add all required secrets
+5. **Health Check:**
+   - Path: `/health`
+   - Interval: 30s
+   - Timeout: 10s
+6. **Restart Policy:** `unless-stopped`
+
+### Zero-Downtime Updates
+
+```bash
+# New version ready
+docker build -t my-agent:v1.1 .
+docker push ghcr.io/YOUR_USER/my-agent:v1.1
+
+# Coolify: Update service to new tag
+# → Rolling deployment (starts new container, then stops old)
+```
+
+---
+
+## Step 5: Monitoring & Alerting
+
+### Structured Logging
+
+```python
+import logging
+import json
+from datetime import datetime
+
+# Configure structured logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger('agent')
+
+def log_event(event_type, data):
+    """Structured log for easy parsing"""
+    log_entry = {
+        "timestamp": datetime.utcnow().isoformat(),
+        "event": event_type,
+        "data": data
+    }
+    logger.info(json.dumps(log_entry))
+
+# Usage
+log_event("trade_executed", {
+    "symbol": "BTC-USD",
+    "side": "buy",
+    "amount": 0.5
+})
+```
+
+### Error Alerting via Webhook
+
+```python
+import requests
+import os
+
+ERROR_WEBHOOK = os.environ.get("ERROR_WEBHOOK_URL")
+
+def send_alert(message, level="error"):
+    """Send alert to n8n webhook"""
+    if not ERROR_WEBHOOK:
+        return
+    
+    try:
+        requests.post(ERROR_WEBHOOK, json={
+            "service": "kalshi-agent",
+            "level": level,
+            "message": message,
+            "timestamp": datetime.utcnow().isoformat()
+        }, timeout=5)
+    except Exception as e:
+        logger.error(f"Failed to send alert: {e}")
+```
+
+### Viewing Logs
+
+```bash
+# Real-time logs
+docker logs -f CONTAINER_ID
+
+# Last 100 lines with errors only
+docker logs --tail 100 CONTAINER_ID 2>&1 | grep ERROR
+
+# Coolify UI: Services → Your Service → Logs
+```
+
+---
+
+## Step 6: Backup & Recovery
+
+### What to Back Up
+
+1. **Persistent data:** Mount volumes for SQLite, local storage
+2. **Configuration:** Git repo with docker-compose.yml
+3. **Secrets:** Infisical (already backed up) or keep encrypted export
+
+### Docker Volume Pattern
+
+```yaml
+version: '3.8'
+services:
+  agent:
+    build: .
+    volumes:
+      - agent_data:/app/data
+    environment:
+      - DATA_DIR=/app/data
+
+volumes:
+  agent_data:
+```
+
+### Database Backup Script
+
+```python
+import shutil
+import datetime
+import boto3
+
+def backup_database():
+    """Daily backup to S3"""
+    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup_path = f"/tmp/backup_{timestamp}.db"
+    
+    # Copy database
+    shutil.copy("/app/data/production.db", backup_path)
+    
+    # Upload to S3
+    s3 = boto3.client('s3')
+    s3.upload_file(
+        backup_path,
+        "my-backups",
+        f"agent-backups/{timestamp}.db"
+    )
+    
+    # Clean up old backups (keep 30 days)
+    # ... implementation
+```
+
+---
+
+## Common Failure Modes
+
+### 1. Memory Leaks
+
+**Symptom:** Container killed by OOM after running for days
+
+**Fix:** Add memory limits, restart periodically
+
+```yaml
+services:
+  agent:
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    restart: unless-stopped
+```
+
+### 2. API Rate Limits
+
+**Symptom:** 429 errors, then crashes
+
+**Fix:** Exponential backoff
+
+```python
+def api_call_with_retry(func, max_retries=5):
+    for i in range(max_retries):
+        try:
+            return func()
+        except RateLimitError:
+            wait = 2 ** i  # 1, 2, 4, 8, 16 seconds
+            time.sleep(wait)
+    raise Exception("Max retries exceeded")
+```
+
+### 3. Network Partitions
+
+**Symptom:** Works on deploy, fails later with connection errors
+
+**Fix:** Handle network errors gracefully, retry with limits
+
+```python
+def robust_http_get(url, max_retries=3):
+    for i in range(max_retries):
+        try:
+            return requests.get(url, timeout=30)
+        except requests.exceptions.ConnectionError:
+            if i == max_retries - 1:
+                raise
+            time.sleep(5 * (i + 1))
+```
+
+---
+
+## Deployment Checklist
+
+Before calling it "production":
+
+- [ ] Dockerfile builds without errors
+- [ ] Health endpoint returns 200 when healthy, 503 when not
+- [ ] Container restarts automatically on crash
+- [ ] Secrets are in Infisical or env vars (not in image)
+- [ ] Logging is structured and informative
+- [ ] Error alerts send to Telegram/Slack
+- [ ] Database is on a persistent volume
+- [ ] Backup script runs daily
+- [ ] Tested update process (zero downtime)
+- [ ] Resource limits set (memory, CPU)
+
+---
+
+## Toolkit Download
+
+Builder tier members get:
+
+1. **Production-ready Dockerfile** (optimized, secure)
+2. **docker-compose.yml** with best practices
+3. **Health check Flask app** (copy-paste ready)
+4. **Infisical integration** script
+5. **Backup automation** (S3 + retention)
+6. **Coolify deployment** step-by-step guide with screenshots
+7. **Monitoring setup** (webhook + n8n flow)
+
+Download: [agent-deployment-toolkit.zip](#)
+
+---
+
+## You're Not Done Until It's Deployed
+
+A working agent on your laptop is cool. A working agent running 24/7 that tells you when it breaks?
+
+That's ShipOS. That's the game.
+
+Deploy it today.

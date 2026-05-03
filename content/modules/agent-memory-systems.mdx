@@ -1,0 +1,199 @@
+---
+title: "Building Agent Memory That Actually Works"
+slug: "agent-memory-systems"
+tier_required: "blueprint"
+published_at: "2026-04-22"
+order_index: 4
+description: "Most agents forget everything between sessions. Learn the 3 memory patterns that make agents stateful, contextual, and actually useful."
+estimated_read_time: "18 min"
+prerequisites:
+  - "first-ai-agent"
+---
+
+# Building Agent Memory That Actually Works
+
+Your agent works fine in a single session. Ask it something, get a response. But try a multi-turn task — "remember I prefer concise answers" or "we're planning a trip, here's what we decided so far" — and it forgets everything.
+
+This module fixes that. You'll build three memory systems, from simple to sophisticated, and understand when to use each.
+
+## The Memory Problem
+
+Stateless agents are glorified search engines. Stateful agents become assistants. The difference is memory architecture.
+
+**Without memory:**
+```
+User: Plan a trip to Tokyo
+Agent: [Detailed 5-day itinerary]
+User: Make day 3 shorter
+Agent: What trip? I don't have context.
+```
+
+**With memory:**
+```
+User: Plan a trip to Tokyo
+Agent: [Detailed 5-day itinerary]
+User: Make day 3 shorter
+Agent: [Updates day 3, preserves the rest]
+```
+
+## Three Patterns of Memory
+
+### Pattern 1: Conversation Buffer (Simple)
+
+Store recent messages, inject them into context.
+
+```python
+class ConversationBuffer:
+    def __init__(self, max_messages=10):
+        self.messages = []
+        self.max_messages = max_messages
+    
+    def add(self, role, content):
+        self.messages.append({"role": role, "content": content})
+        if len(self.messages) > self.max_messages:
+            self.messages.pop(0)
+    
+    def get_context(self):
+        return self.messages
+```
+
+**Use when:** Short tasks, single sessions, limited context window
+**Trade-off:** Linear growth, no summarization, eventually hits token limits
+
+### Pattern 2: Semantic Memory (Medium)
+
+Store messages in a vector database. Retrieve relevant history based on similarity to current query.
+
+```python
+class SemanticMemory:
+    def __init__(self, embedding_fn, vector_store):
+        self.embed = embedding_fn
+        self.store = vector_store
+    
+    def remember(self, message, metadata=None):
+        embedding = self.embed(message)
+        self.store.add(embedding, message, metadata)
+    
+    def recall(self, query, k=5):
+        query_embedding = self.embed(query)
+        return self.store.search(query_embedding, k)
+```
+
+**Use when:** Long-term conversations, need to surface old relevant context
+**Trade-off:** Retrieval can miss important but semantically distant info
+
+### Pattern 3: Structured Memory (Advanced)
+
+Extract facts, preferences, and decisions into structured formats. Query them explicitly.
+
+```python
+class StructuredMemory:
+    def __init__(self):
+        self.facts = {}
+        self.preferences = {}
+        self.decisions = []
+    
+    def extract_fact(self, key, value):
+        self.facts[key] = value
+    
+    def recall_preference(self, category):
+        return self.preferences.get(category, {})
+    
+    def log_decision(self, context, choice, reasoning):
+        self.decisions.append({
+            "context": context,
+            "choice": choice,
+            "reasoning": reasoning,
+            "timestamp": datetime.now()
+        })
+```
+
+**Use when:** Complex projects, need explicit reasoning chains, agent operates across sessions
+**Trade-off:** Requires extraction logic, can miss nuance
+
+## The Hybrid Approach (Production Pattern)
+
+Real systems combine all three:
+
+```
+┌─────────────────────────────────────────────────────┐
+│  User Query                                         │
+└──────────┬──────────────────────────────────────────┘
+           ↓
+┌─────────────────────────────────────────────────────┐
+│  1. Retrieve from Semantic Memory (relevant past)   │
+│  2. Inject Conversation Buffer (recent context)     │
+│  3. Query Structured Memory (key facts/preferences)   │
+└──────────┬──────────────────────────────────────────┘
+           ↓
+┌─────────────────────────────────────────────────────┐
+│  LLM Call with Enriched Context                     │
+└──────────┬──────────────────────────────────────────┘
+           ↓
+┌─────────────────────────────────────────────────────┐
+│  Update all three memory systems                    │
+└─────────────────────────────────────────────────────┘
+```
+
+## Module Project: Build a Research Assistant with Memory
+
+You'll build an agent that:
+1. Takes research topics from you
+2. Remembers what you've already covered (semantic memory)
+3. Tracks your preferences — "I like bullet points, not paragraphs" (structured memory)
+4. Maintains context within a session (conversation buffer)
+
+**ShipOS Phases:**
+
+**SPEC** (this module): Three memory patterns, hybrid architecture
+
+**PLAN**: Choose your storage (SQLite, JSON, vector DB). Define your extraction prompts.
+
+**EXEC**: Implement each pattern, wire them together, test with real research tasks.
+
+**VERIFY**: Start a session, give preferences, restart, verify preferences persist. Start research, pause, resume, verify context maintained.
+
+**SHIP**: Deploy to your local machine first, then consider a server for cross-device access.
+
+## Key Implementation Decisions
+
+**Storage Backend**
+- SQLite: Reliable, queryable, local
+- JSON files: Simple, human-readable, slower at scale
+- Vector DB (Chroma, Pinecone): Semantic search, requires setup
+
+**Context Window Management**
+- Hard limit (Pattern 1): Simple, may lose older context
+- Summarization: Compress old conversations into summaries
+- Selective loading: Only load relevant chunks (Pattern 2)
+
+**Extraction Strategy**
+- LLM-based extraction: "Extract any facts from this conversation"
+- Rule-based extraction: Regex for dates, entity recognition
+- Hybrid: Rules for known patterns, LLM for the rest
+
+## Common Pitfalls
+
+**Memory pollution:** Old, incorrect information keeps surfacing. Solution: Timestamps, versioning, explicit "forget" commands.
+
+**Token bloat:** Too much memory in context window. Solution: Prioritization, summarization, selective retrieval.
+
+**Consistency issues:** Multiple memory systems contradicting each other. Solution: Single source of truth for each fact type, conflict resolution rules.
+
+## Production Considerations
+
+**Privacy:** Memory = data. Where is it stored? Who can access it? If building for users, this matters.
+
+**Migration:** Memory formats evolve. Plan for schema changes.
+
+**Debugging:** When an agent behaves weirdly, check what it "remembers." Build introspection tools.
+
+## Ship It
+
+Memory transforms agents from toys to tools. Start with Pattern 1 (Conversation Buffer). Add Pattern 2 (Semantic) when you hit context limits. Move to Pattern 3 (Structured) when you need explicit reasoning.
+
+The Research Assistant you build in this module is your template. Adapt it for customer support, coding assistants, writing coaches, or any domain where context matters.
+
+---
+
+*Prerequisites: Complete [Building Your First AI Agent](/modules/first-ai-agent) first*

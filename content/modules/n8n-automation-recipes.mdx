@@ -1,0 +1,301 @@
+---
+title: "n8n Automation Recipes"
+slug: "n8n-automation-recipes"
+tier_required: "builder"
+published_at: "2026-04-22"
+order_index: 4
+description: "10 ready-to-deploy n8n workflows. Copy, configure, automate your life in under an hour."
+estimated_read_time: "25 min"
+prerequisites:
+  - "first-ai-agent"
+tools_needed:
+  - "n8n instance (self-hosted or cloud)"
+  - "Telegram bot (optional)"
+  - "Notion or Airtable (optional)"
+---
+
+# n8n Automation Recipes
+
+You don't need to build from scratch every time. These 10 workflows are production-tested, ClawGeeks-validated, and ready to deploy.
+
+**Time to first automation:** 10 minutes  
+**Time to full setup:** 1 hour  
+**ROI:** 5-10 hours saved per week when fully deployed
+
+---
+
+## Recipe 1: Daily Briefing Bot
+
+**What it does:** Every morning at 8 AM, sends you a Telegram message with calendar events, weather, and priority tasks.
+
+**Workflow:**
+
+```
+Cron (8:00 AM daily)
+    ↓
+Google Calendar (today's events)
+    ↓
+OpenWeather (current + forecast)
+    ↓
+Notion (tasks tagged "priority")
+    ↓
+Telegram (formatted message)
+```
+
+**Setup:**
+1. Create Telegram bot via @BotFather
+2. Get your chat ID: `https://api.telegram.org/bot<TOKEN>/getUpdates`
+3. Connect Google Calendar, OpenWeather, Notion credentials
+4. Import workflow JSON (see Toolkit download)
+
+**Customization:**
+```json
+{
+  "morning_time": "08:00",
+  "timezone": "America/New_York",
+  "weather_city": "New York",
+  "telegram_chat_id": "YOUR_CHAT_ID"
+}
+```
+
+---
+
+## Recipe 2: RSS → Notion Research Pipeline
+
+**What it does:** Monitors 20+ sources, filters by keywords, summarizes with AI, saves to Notion database.
+
+**Use case:** Stay current on AI/tech without drowning in feeds.
+
+**Workflow:**
+
+```
+RSS Read (every 4 hours)
+    ↓
+Filter (keywords: "AI agent", "LLM", "automation")
+    ↓
+HTTP Request (fetch full article)
+    ↓
+OpenAI (summarize in 3 bullets)
+    ↓
+Notion (create database entry)
+```
+
+**Keywords that work:**
+- AI agent / autonomous agent
+- LLM / large language model
+- Workflow automation
+- n8n / Make / Zapier
+- GPT-4 / Claude / Gemini
+
+---
+
+## Recipe 3: Form Submission → CRM
+
+**What it does:** Any form submission (Typeform, Tally, Webflow) automatically creates a contact in your CRM + sends personalized email.
+
+**Workflow:**
+
+```
+Webhook (form submission)
+    ↓
+Attio / HubSpot (create contact)
+    ↓
+OpenAI (draft personalized email)
+    ↓
+Gmail / SendGrid (send email)
+    ↓
+Notion (log to leads database)
+```
+
+**Personalization prompt:**
+```
+Draft a 3-sentence email to {{$json.name}} who said they're interested in {{$json.interest}}. 
+Mention their company {{$json.company}} and suggest a 15-min call this week.
+```
+
+---
+
+## Recipe 4: Social Content Queue
+
+**What it does:** Schedules your social posts across Twitter, LinkedIn, Threads from a single Notion database.
+
+**The database structure:**
+
+| Content | Platform | Scheduled | Posted | Link |
+|---------|----------|-----------|--------|------|
+| "Just shipped..." | Twitter | 2026-04-23 | ☐ | |
+| "3 lessons from..." | LinkedIn | 2026-04-24 | ☐ | |
+
+**Workflow:**
+
+```
+Cron (every hour)
+    ↓
+Notion (posts where scheduled ≤ now AND posted = false)
+    ↓
+Switch (based on platform)
+    ├→ Twitter (post tweet)
+    ├→ LinkedIn (post share)
+    └→ Threads (post via API)
+    ↓
+Notion (mark posted, add link)
+```
+
+---
+
+## Recipe 5: Invoice Generator
+
+**What it does:** Tracks project hours → generates PDF invoice → emails to client → logs to accounting.
+
+**Trigger options:**
+- Manual (when you mark project complete)
+- Scheduled (1st of month)
+- Webhook (client requests via portal)
+
+**Output:** Professional PDF invoice with your branding, calculated totals, payment link.
+
+---
+
+## Recipe 6: Backup Guardian
+
+**What it does:** Daily backups of critical data: Notion, Airtable, GitHub repos, uploaded to encrypted S3.
+
+**Workflow:**
+
+```
+Cron (daily at 2 AM)
+    ↓
+Notion (export pages)
+├ Airtable (export bases)
+├ GitHub (clone repos)
+    ↓
+Compress (zip with datestamp)
+    ↓
+AWS S3 (upload to dated folder)
+    ↓
+Telegram (confirm: "✅ Backup complete: 23 files, 45MB")
+```
+
+**Retention:** Keeps 30 days locally, 90 days in S3 Glacier.
+
+---
+
+## Recipe 7: Competitor Monitor
+
+**What it does:** Tracks competitor pricing, feature announcements, blog posts. Alerts when something changes.
+
+**Technique:** RSS + website scraping + diff checking
+
+**Workflow:**
+
+```
+Cron (every 6 hours)
+    ↓
+HTTP Request (scrape pricing page)
+    ↓
+Compare (previous vs current)
+    ↓
+If changed:
+  ├→ Telegram (alert with diff)
+  └→ Notion (log change)
+```
+
+**Pro tip:** Use caching node to store previous state between runs.
+
+---
+
+## Recipe 8: Meeting Prep Bot
+
+**What it does:** 15 minutes before any calendar event, sends you attendee LinkedIn profiles, last email thread, and suggested talking points.
+
+**Setup:**
+1. Connect Google Calendar
+2. Add attendee email extraction
+3. LinkedIn lookup (via PhantomBuster or similar)
+4. Format briefing message
+
+**Output example:**
+```
+📅 Meeting: Project Kickoff (2:00 PM)
+👤 Attendee: Sarah Chen, CTO at Acme
+🔗 LinkedIn: linkedin.com/in/sarah-chen
+📧 Last email: "Re: Q2 proposal" (3 days ago)
+💬 Suggested: Mention the scalability concern she raised
+```
+
+---
+
+## Recipe 9: Error Alerting System
+
+**What it does:** Centralized error tracking from any service → Telegram → Notion incident log.
+
+**Webhook endpoint:** `https://n8n.yourdomain.com/webhook/error-alert`
+
+**Any service can POST:**
+```json
+{
+  "service": "kalshi-sandbox",
+  "error": "API timeout",
+  "severity": "high",
+  "trace_id": "abc123"
+}
+```
+
+**Response:**
+- Telegram: Instant alert with severity emoji
+- Notion: Logged to incident tracker
+- PagerDuty: If severity = critical
+
+---
+
+## Recipe 10: Weekly Report Compiler
+
+**What it does:** Every Friday, generates a summary email with: time tracked, tasks completed, goals progress, revenue.
+
+**Data sources:**
+- Toggl / Clockify (hours)
+- Notion (tasks completed)
+- Stripe (revenue)
+- Your goal-tracking database
+
+**Output:** Beautiful email you can forward to your accountability partner or coach.
+
+---
+
+## Deployment Checklist
+
+Before you deploy these workflows:
+
+- [ ] Create dedicated n8n instance (don't mix prod/test)
+- [ ] Set up credential vault (Infisical or n8n built-in)
+- [ ] Enable execution logging (debug mode off for prod)
+- [ ] Set up error alerting (Recipe 9)
+- [ ] Document your webhook URLs
+- [ ] Test each workflow manually before scheduling
+
+---
+
+## Toolkit Download
+
+Builder tier members get:
+
+1. **Ready-to-import JSON** for all 10 recipes
+2. **Credential setup guide** (screenshots for each service)
+3. **Testing checklist** (verify each node works)
+4. **Monitoring dashboard** (track workflow health)
+
+Download: [n8n-recipes-toolkit.zip](#)
+
+---
+
+## Next Steps
+
+1. Pick ONE recipe that solves your biggest pain point
+2. Deploy it today (seriously, 30 minutes max)
+3. Run it for a week
+4. Iterate on the workflow
+5. Pick the next one
+
+Don't build the perfect system. Build the working system, then improve it.
+
+That's ShipOS. That's how you win.

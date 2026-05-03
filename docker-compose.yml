@@ -1,0 +1,50 @@
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: membership-backend
+    volumes:
+      - membership-data:/app/data
+    env_file:
+      - ./backend/.env.production
+    environment:
+      - DATABASE_URL=sqlite:///app/data/membership.db
+    networks:
+      - membership-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 5s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: membership-frontend
+    ports:
+      - "3000:80"  # Map container port 80 to host port 3000
+    depends_on:
+      - backend
+    networks:
+      - membership-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  membership-data:
+    driver: local
+
+networks:
+  membership-network:
+    driver: bridge
